@@ -1,0 +1,56 @@
+name: Ask the agent
+
+# Actions tab > "Ask the agent" > Run workflow > type a question. The answer is in the log and in the
+# run summary. Needs two repository secrets: ANTHROPIC_API_KEY and TAVILY_API_KEY (my-setup/README.md).
+on:
+  workflow_dispatch:
+    inputs:
+      question:
+        description: What should the agent find out?
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check the secrets
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add the ANTHROPIC_API_KEY secret: Settings > Secrets and variables > Actions > New repository secret."
+            exit 1
+          fi
+          if [ -z "$TAVILY_API_KEY" ]; then
+            echo "::warning::No TAVILY_API_KEY secret, so the agent runs without web search."
+          fi
+      # Pinned by commit SHA, the same pins the upstream CI uses.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Ask
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          QUESTION: ${{ inputs.question }}
+        run: |
+          node my-setup/agent.mjs "$QUESTION" | tee "$RUNNER_TEMP/answer.md"
+          {
+            echo "### Question"
+            echo
+            printf '%s\n\n' "$QUESTION"
+            echo "### Answer"
+            echo
+            cat "$RUNNER_TEMP/answer.md"
+          } >> "$GITHUB_STEP_SUMMARY"
